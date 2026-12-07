@@ -96,9 +96,14 @@ async function prepareOutro({ info, cfg }) {
 
   // 定格帧 = 保留部分的最后一帧
   const freezePng = path.join(dir, 'freeze.png');
-  const at = Math.max(0, keepDuration - 1 / info.fps);
-  await ff(['-ss', at.toFixed(4), '-i', info.file, '-frames:v', '1', '-update', '1',
-    '-q:v', '2', freezePng]);
+  // 不按 keepDuration - 1/fps 精确定位：可变帧率或标称时长偏长的片源会落到最后一帧之后，
+  // ffmpeg 此时不写文件却仍返回 0。改为解码末尾 1 秒并不断覆盖，留下的就是保留段最后一帧。
+  const from = Math.max(0, keepDuration - 1);
+  await ff(['-ss', from.toFixed(4), '-i', info.file, '-t', (keepDuration - from).toFixed(4),
+    '-map', '0:v:0', '-update', '1', '-q:v', '2', freezePng]);
+  if (!fs.existsSync(freezePng)) {
+    throw new Error(`抽取片尾定格帧失败：在 ${from.toFixed(3)}s 之后没有解码出画面（片源时长 ${srcDur}s）`);
+  }
 
   const origin = c.sparkOrigin || { x: info.frameW / 2, y: info.frameH * 0.45 };
   let sparkRaw = null, sparkSeq = null, freezeFrames;
